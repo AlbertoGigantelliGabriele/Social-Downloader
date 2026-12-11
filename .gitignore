@@ -16,3 +16,5 @@ cookies*.txt
 .ytd-partial/
 downloads/
 *.spec
+.vertical-edit-*/
+__MACOSX/

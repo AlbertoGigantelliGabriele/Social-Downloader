@@ -253,14 +253,26 @@ class DownloadJob:
                         p.wait()
                 with self.lock: self.process = None
             if self.stop.is_set(): return None
-            if code == 0:
-                if not final or final.parent != stage.resolve() or not final.is_file():
-                    raise RuntimeError('Nessun file finale prodotto (diretta o video non disponibile).')
+            # Only an explicit after_move marker in our own staging directory can
+            # be recovered after a nonzero extractor exit. Never guess a partial file.
+            if final and final.parent == stage.resolve() and final.is_file():
                 self.notify('status', 'Verifica del file finale…')
-                details = verify(final, tools['ffprobe'], self.mode)
-                if self.stop.is_set(): return None
-                target = publish(final, self.dest)
-                return str(target), details
+                try:
+                    details = verify(final, tools['ffprobe'], self.mode)
+                    if code != 0:
+                        # Structural probing alone cannot prove a failed transfer complete.
+                        # Preserve the file for diagnosis; don't declare success on nonzero exit.
+                        self.log(f'Final file exists but extractor exited {code}; not publishing automatically')
+                    else:
+                        if self.stop.is_set(): return None
+                        target = publish(final, self.dest)
+                        self.log('Final file verified and published')
+                        return str(target), details
+                except Exception as e:
+                    self.log(f'Final verification/publish failed: {e}')
+                    if code == 0: raise
+            elif code == 0:
+                raise RuntimeError('Nessun file finale prodotto (diretta o video non disponibile).')
             error = '\n'.join(lines)
             if login_required(error):
                 raise AuthenticationRequired('Sessione Safari non accettata: controlla il login nel browser.' if self.safari else 'La piattaforma richiede il login.')

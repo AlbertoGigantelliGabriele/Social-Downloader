@@ -19,7 +19,7 @@ def analyze(url, safari=False):
         if login_required(error):
             raise AuthenticationRequired('Sessione Safari non accettata: controlla il login nel browser.' if safari else error)
         if safari_permission_error(error):
-            raise RuntimeError('Safari: accesso ai cookie negato da macOS. Autorizza Social Downloader solo se lo desideri.')
+            raise RuntimeError('Safari: accesso ai cookie negato da macOS. Autorizza Social Studio solo se lo desideri.')
         raise RuntimeError(error)
     data = json.loads(p.stdout)
     if data.get('_type') in ('playlist','multi_video') or data.get('entries') is not None:

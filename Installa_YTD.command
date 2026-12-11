@@ -6,8 +6,8 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 if ! command -v brew >/dev/null; then
   echo 'Installa prima Homebrew dal sito ufficiale https://brew.sh/.'; exit 1
 fi
-echo 'Social Downloader 2.8 — installazione locale'
-echo 'Chiudi Social Downloader (o YTD) prima di proseguire.'
+echo 'Social Studio 3.2.3 — installazione locale'
+echo 'Chiudi Social Studio, Social Downloader o YTD prima di proseguire.'
 read -r -p 'Premi Invio quando l’app è chiusa. '
 # The bundle is built outside Downloads. Nothing in Downloads is deleted.
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/socialdownloader-build.XXXXXX")"
@@ -24,7 +24,7 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'echo "Installazione interrotta. Leggi il messaggio precedente."' ERR
-for f in main.py engine.py preview.py requirements.txt build_mac.sh test_engine.py test_preview.py test_social.py; do cp "$SOURCE/$f" "$WORK/"; done
+for f in main.py engine.py preview.py video_edit.py editor_ui.py timeline_model.py timeline_ui.py overlay.py requirements.txt build_mac.sh test_engine.py test_preview.py test_social.py test_video_edit.py test_studio32.py; do cp "$SOURCE/$f" "$WORK/"; done
 /usr/bin/ditto "$SOURCE/assets" "$WORK/assets"
 cd "$WORK"
 if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null || ! command -v deno >/dev/null; then
@@ -36,7 +36,7 @@ if command -v python3.13 >/dev/null; then PY=python3.13; else PY=python3.12; fi
 .venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python -m unittest -v
 YTD_NO_OPEN=1 bash build_mac.sh
-APP='Social Downloader.app'
+APP='Social Studio.app'
 [[ -d "dist/$APP" ]]
 # Standard system Applications folder; no sudo or Gatekeeper changes.
 ROOT='/Applications'
@@ -70,12 +70,12 @@ if ! mv "$STAGE/$APP" "$DEST"; then
   echo 'Impossibile installare la nuova versione.'; exit 1
 fi
 if [[ -n "$OLD" ]]; then
-  if ! mv "$OLD" "$BACKUPS/Social Downloader-$STAMP.app"; then
+  if ! mv "$OLD" "$BACKUPS/Social Studio-$STAMP.app"; then
     echo "Backup conservato in $OLD"; STAGE=''
   fi
 fi
 # Retire only known older bundles after successful installation; keep backups outside Applications.
-for legacy in "$HOME/Applications/YTD.app" '/Applications/YTD.app' "$HOME/Applications/$APP" "/Applications/$APP"; do
+for legacy in "$HOME/Applications/YTD.app" '/Applications/YTD.app' "$HOME/Applications/Social Downloader.app" '/Applications/Social Downloader.app' "$HOME/Applications/$APP" "/Applications/$APP"; do
   [[ "$legacy" != "$DEST" ]] || continue
   if owned_app "$legacy"; then
     backup="$BACKUPS/$(basename "$(dirname "$legacy")")-$(basename "$legacy" .app)-$STAMP-$( [[ "$legacy" == /Applications/* ]] && echo system || echo user ).app"

@@ -9,19 +9,20 @@ if len(sys.argv) > 1 and sys.argv[1] == '--worker':
     main(sys.argv[2:])
     raise SystemExit(0)
 
-import json, logging, subprocess
+import json, logging, subprocess, math
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from PySide6.QtCore import Qt, QThread, Signal, QSettings, QUrl, QTimer, QSize
-from PySide6.QtGui import QDesktopServices, QIcon, QPixmap, QImage, QActionGroup
+from PySide6.QtCore import Qt, QThread, Signal, QSettings, QUrl, QTimer, QSize, QPointF, QRectF, QVariantAnimation, QEasingCurve
+from PySide6.QtGui import QDesktopServices, QIcon, QPixmap, QImage, QActionGroup, QPainter, QPainterPath, QColor, QPen, QShortcut, QKeySequence
 from PySide6.QtWidgets import (QApplication, QWidget, QLabel, QLineEdit, QComboBox, QPushButton,
     QProgressBar, QVBoxLayout, QHBoxLayout, QFileDialog, QMessageBox, QFrame, QButtonGroup,
-    QMenu, QListWidget, QListWidgetItem, QTabWidget, QScrollArea, QSizePolicy, QLayout)
+    QMenu, QListWidget, QListWidgetItem, QTabWidget, QScrollArea, QSizePolicy, QLayout, QStackedWidget)
 from engine import DownloadJob, canonical_url, platform_name, AuthenticationRequired
 from preview import analyze, choices, thumbnail, direct_tiktok_allowed, UnsupportedVideo
+from editor_ui import VideoEditor
 
-APP_NAME = 'Social Downloader'
+APP_NAME = 'Social Studio'
 ICON_PATH = Path(__file__).resolve().parent / 'assets' / 'YTD.png'
 LOG = Path.home() / 'Library/Logs/YTD/ytd.log'
 LOG.parent.mkdir(parents=True, exist_ok=True)
@@ -29,15 +30,25 @@ logger = logging.getLogger('YTD'); logger.setLevel(logging.INFO)
 handler = RotatingFileHandler(LOG, maxBytes=1_000_000, backupCount=2, encoding='utf-8')
 handler.setFormatter(logging.Formatter('%(asctime)s %(levelname)s %(message)s')); logger.addHandler(handler)
 
+def log_gui_exception(exc_type,exc,tb):
+    logger.error('GUI exception',exc_info=(exc_type,exc,tb))
+sys.excepthook=log_gui_exception
+
+
 class Worker(QThread):
     update = Signal(str,str); outcome = Signal(str,str,str)
     def __init__(self, item):
         super().__init__(); self.job = DownloadJob(item['url'],item['height'],item['mode'],item['folder'],self.update.emit,logger.info,item.get('safari',False))
     def run(self):
         try:
-            r=self.job.run(); self.outcome.emit('done',*r) if r else self.outcome.emit('paused','','')
+            logger.info('Download started: platform=%s mode=%s height=%s',platform_name(self.job.url),self.job.mode,self.job.height)
+            r=self.job.run()
+            if r:
+                logger.info('Download completed and verified: %s',r[1]); self.outcome.emit('done',*r)
+            else:
+                logger.info('Download paused'); self.outcome.emit('paused','','')
         except AuthenticationRequired as e:
-            self.outcome.emit('auth',str(e),'')
+            logger.warning('Download authentication required: %s',e); self.outcome.emit('auth',str(e),'')
         except Exception as e:
             logger.exception('Download failed'); self.outcome.emit('error',str(e),'')
 
@@ -86,8 +97,41 @@ def shortpath(value):
 def notify(title):
     if sys.platform=='darwin':
         # Static script, title passed as data, never interpolated into AppleScript.
-        try: subprocess.Popen(['/usr/bin/osascript','-e','on run argv\n display notification (item 1 of argv) with title "Social Downloader" subtitle "Download completato"\nend run',title[:160]],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        try: subprocess.Popen(['/usr/bin/osascript','-e','on run argv\n display notification (item 1 of argv) with title "Social Studio" subtitle "Download completato"\nend run',title[:160]],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         except OSError: logger.exception('Notification failed')
+
+def chrome_icon(kind,color):
+    pix=QPixmap(64,64); pix.fill(Qt.GlobalColor.transparent)
+    painter=QPainter(pix); painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.scale(64/24,64/24)
+    pen=QPen(QColor(color),1.7); pen.setCapStyle(Qt.PenCapStyle.RoundCap); pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    painter.setPen(pen)
+    if kind=='gear':
+        path=QPainterPath()
+        for i in range(32):
+            a=2*math.pi*i/32-math.pi/2; r=10 if i%4 in (1,2) else 7.7
+            pt=QPointF(12+r*math.cos(a),12+r*math.sin(a))
+            if i==0: path.moveTo(pt)
+            else: path.lineTo(pt)
+        path.closeSubpath(); painter.drawPath(path); painter.drawEllipse(QPointF(12,12),3.2,3.2)
+    elif kind in ('expand','collapse'):
+        direction=1 if kind=='expand' else -1
+        for center in (8,15):
+            painter.drawLine(QPointF(center-2.5*direction,6),QPointF(center+3*direction,12)); painter.drawLine(QPointF(center+3*direction,12),QPointF(center-2.5*direction,18))
+    elif kind=='download':
+        painter.drawLine(QPointF(12,3),QPointF(12,15)); painter.drawLine(QPointF(7,10),QPointF(12,15)); painter.drawLine(QPointF(12,15),QPointF(17,10)); painter.drawLine(QPointF(4,17),QPointF(4,21)); painter.drawLine(QPointF(4,21),QPointF(20,21)); painter.drawLine(QPointF(20,21),QPointF(20,17))
+    else:
+        painter.drawRoundedRect(QRectF(3,8,18,13),2,2); painter.drawLine(QPointF(3,13),QPointF(21,13)); painter.drawLine(QPointF(3,8),QPointF(20,3)); painter.drawLine(QPointF(8,6.5),QPointF(12,8)); painter.drawLine(QPointF(14,4.8),QPointF(18,6.5))
+    painter.end(); return QIcon(pix)
+
+class NavigationShell(QWidget):
+    """Clip the sliding panel to the width actually reserved by the layout."""
+    def resizeEvent(self,event):
+        super().resizeEvent(event)
+        panel=getattr(self,'panel',None)
+        if panel is not None:
+            panel.move(self.width()-panel.width(),0)
+            panel.resize(panel.width(),self.height())
 
 class Window(QWidget):
     def __init__(self):
@@ -98,12 +142,38 @@ class Window(QWidget):
         except (ValueError,TypeError,AssertionError): self.history=[]
         self.mode=self.settings.value('mode','mkv'); self.mode=self.mode if self.mode in ('mkv','mp4','m4a') else 'mkv'
         self.pref_height=int(self.settings.value('quality',0)); self.appearance=self.settings.value('appearance','auto'); self.notifications=self.settings.value('notifications',True,type=bool)
-        outer=QVBoxLayout(self); outer.setContentsMargins(12,9,12,9); outer.setSpacing(5); outer.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
-        top=QHBoxLayout(); logo=QLabel(); logo.setPixmap(QPixmap(str(ICON_PATH)).scaled(38,38,Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation)); top.addWidget(logo)
-        brand=QVBoxLayout(); brand.setSpacing(0); brand.addWidget(label(APP_NAME,'brand')); top.addLayout(brand,1)
-        self.pref_button=button('Impostazioni',self.preferences); top.addWidget(self.pref_button); outer.addLayout(top)
-        self.tabs=QTabWidget(); outer.addWidget(self.tabs,1)
-        page=QWidget(); scroll=QScrollArea(); scroll.setWidgetResizable(True); scroll.setFrameShape(QFrame.Shape.NoFrame); scroll.setWidget(page); self.tabs.addTab(scroll,'Download'); self.download_page=page; self.scroll=scroll; scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff); scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        # In-layout sidebar: clips its own contents while sliding; never overlaps the workspace.
+        root=QHBoxLayout(self); root.setContentsMargins(0,0,0,0); root.setSpacing(0); root.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
+        self.nav_open=self.settings.value('navigation/expanded',False,type=bool)
+        self.nav_width=188
+        self.nav_shell=NavigationShell(); self.nav_shell.setObjectName('navShell'); self.nav_shell.setFixedWidth(self.nav_width if self.nav_open else 0)
+        root.addWidget(self.nav_shell)
+        self.nav_panel=QFrame(self.nav_shell); self.nav_panel.setObjectName('navPanel'); self.nav_panel.setFixedWidth(self.nav_width); self.nav_shell.panel=self.nav_panel
+        nav=QVBoxLayout(self.nav_panel); nav.setContentsMargins(12,12,12,12); nav.setSpacing(7)
+        header=QHBoxLayout(); header.setSpacing(5)
+        logo=QLabel(); logo.setPixmap(QPixmap(str(ICON_PATH)).scaled(24,24,Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation)); header.addWidget(logo)
+        name=label('Social Studio','navBrand'); name.setWordWrap(False); header.addWidget(name,1)
+        self.nav_close=button('',self.hide_navigation,'chrome'); self.nav_close.setFixedSize(26,28); self.nav_close.setIconSize(QSize(16,16)); self.nav_close.setToolTip('Comprimi barra laterale'); self.nav_close.setAccessibleName('Comprimi barra laterale'); header.addWidget(self.nav_close); nav.addLayout(header)
+        nav.addSpacing(15)
+        self.workspace_group=QButtonGroup(self); self.workspace_group.setExclusive(True)
+        self.download_nav=button('Download',lambda:self.show_workspace(0),'workspace'); self.editing_nav=button('Editing',lambda:self.show_workspace(1),'workspace')
+        for b in (self.download_nav,self.editing_nav):
+            b.setCheckable(True); b.setMinimumHeight(36); b.setIconSize(QSize(17,17)); self.workspace_group.addButton(b); nav.addWidget(b)
+        nav.addStretch(1); self.download_nav.setChecked(True); self.nav_shell.setVisible(self.nav_open)
+        content=QWidget(); content.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Expanding); root.addWidget(content,1)
+        outer=QVBoxLayout(content); outer.setContentsMargins(12,8,12,9); outer.setSpacing(5); outer.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
+        top=QHBoxLayout(); top.setSpacing(4)
+        self.nav_button=button('',self.open_navigation,'chrome'); self.nav_button.setFixedSize(30,28); self.nav_button.setIconSize(QSize(18,18)); self.nav_button.setToolTip('Espandi barra laterale'); self.nav_button.setAccessibleName('Espandi barra laterale'); self.nav_button.setVisible(not self.nav_open)
+        top.addWidget(self.nav_button); top.addStretch(1)
+        self.pref_button=button('',self.preferences,'chrome'); self.pref_button.setFixedSize(30,28); self.pref_button.setIconSize(QSize(18,18)); self.pref_button.setToolTip('Impostazioni'); self.pref_button.setAccessibleName('Impostazioni'); top.addWidget(self.pref_button); outer.addLayout(top)
+        self.nav_animation=QVariantAnimation(self); self.nav_animation.setDuration(170); self.nav_animation.setEasingCurve(QEasingCurve.Type.InOutCubic); self.nav_animation.valueChanged.connect(self.set_navigation_width); self.nav_animation.finished.connect(self.navigation_finished)
+        self.nav_shortcuts=[]
+        for key,index in (('Ctrl+1',0),('Ctrl+2',1)):
+            shortcut=QShortcut(QKeySequence(key),self); shortcut.activated.connect(lambda i=index:self.show_workspace(i)); self.nav_shortcuts.append(shortcut)
+        self.nav_escape=QShortcut(QKeySequence('Escape'),self); self.nav_escape.activated.connect(self.hide_navigation); self.nav_escape.setEnabled(self.nav_open)
+        self.workspaces=QStackedWidget(); outer.addWidget(self.workspaces,1)
+        self.tabs=QTabWidget(); self.workspaces.addWidget(self.tabs)
+        page=QWidget(); scroll=QScrollArea(); scroll.setWidgetResizable(True); scroll.setFrameShape(QFrame.Shape.NoFrame); scroll.setWidget(page); self.tabs.addTab(scroll,'Scarica video'); self.download_page=page; self.scroll=scroll; scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff); scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         layout=QVBoxLayout(page); layout.setContentsMargins(1,3,1,1); layout.setSpacing(5)
         link=QHBoxLayout(); self.url=QLineEdit(); self.url.setPlaceholderText('Incolla un link video'); self.url.setClearButtonEnabled(True); link.addWidget(self.url,1); link.addWidget(button('Incolla',self.paste)); self.analyze_btn=button('Analizza',self.start_analysis); link.addWidget(self.analyze_btn); layout.addLayout(link)
         self.timer=QTimer(self); self.timer.setSingleShot(True); self.timer.setInterval(650); self.timer.timeout.connect(lambda:self.start_analysis(automatic=True)); self.url.textChanged.connect(self.changed); self.url.returnPressed.connect(self.start_analysis)
@@ -119,11 +189,55 @@ class Window(QWidget):
         panel,pl=section(); self.status_panel=panel; row=QHBoxLayout(); self.title=label('Pronto per il download','strong'); self.title.setWordWrap(False); self.title.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Fixed); row.addWidget(self.title,1); self.percent=label('','strong'); row.addWidget(self.percent); pl.addLayout(row)
         self.progress=QProgressBar(); self.progress.setRange(0,100); self.progress.setTextVisible(False); self.progress.setFixedHeight(6); self.progress.setValue(0); pl.addWidget(self.progress)
         self.status=label('Nessun trasferimento in corso','muted'); self.status.setWordWrap(False); self.status.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Fixed); pl.addWidget(self.status)
-        self.actions=QHBoxLayout(); self.pause=button('Interrompi',self.stop); self.retry=button('Riprova / riprendi',self.retry_last); self.reveal=button('Mostra file',self.show_last); self.actions.addWidget(self.pause); self.actions.addWidget(self.retry); self.actions.addWidget(self.reveal); self.idle_action=button('Mostra file',self.show_last); self.idle_action.setEnabled(False); self.actions.addWidget(self.idle_action); self.actions.addStretch(); self.log_button=button('Log',lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(str(LOG)))); self.actions.addWidget(self.log_button); pl.addLayout(self.actions); layout.addWidget(panel)
+        self.actions=QHBoxLayout(); self.pause=button('Interrompi',self.stop); self.retry=button('Riprova / riprendi',self.retry_last); self.reveal=button('Mostra file',self.show_last); self.actions.addWidget(self.pause); self.actions.addWidget(self.retry); self.actions.addWidget(self.reveal); self.edit_last=button('Editor',self.edit_last_file); self.actions.addWidget(self.edit_last); self.idle_action=button('Mostra file',self.show_last); self.idle_action.setEnabled(False); self.actions.addWidget(self.idle_action); self.actions.addStretch(); self.log_button=button('Log',lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(str(LOG)))); self.actions.addWidget(self.log_button); pl.addLayout(self.actions); layout.addWidget(panel)
         queue_page=QWidget(); ql=QVBoxLayout(queue_page); ql.addWidget(label('In attesa di download','strong')); self.qlist=QListWidget(); ql.addWidget(self.qlist,1); qr=QHBoxLayout(); qr.addWidget(button('Rimuovi selezionato',self.remove_queue)); qr.addWidget(button('Avvia coda',self.resume_queue)); ql.addLayout(qr); self.tabs.addTab(queue_page,'Coda (0)')
-        hist_page=QWidget(); hl=QVBoxLayout(hist_page); hl.addWidget(label('Download completati','strong')); self.hlist=QListWidget(); hl.addWidget(self.hlist,1); hr=QHBoxLayout(); hr.addWidget(button('Mostra nel Finder',self.show_history)); hr.addWidget(button('Svuota cronologia',self.clear_history)); hl.addLayout(hr); self.tabs.addTab(hist_page,'Cronologia')
+        hist_page=QWidget(); hl=QVBoxLayout(hist_page); hl.addWidget(label('Download completati','strong')); self.hlist=QListWidget(); hl.addWidget(self.hlist,1); hr=QHBoxLayout(); hr.addWidget(button('Mostra nel Finder',self.show_history)); hr.addWidget(button('Apri in Editor',self.edit_history_file)); hr.addWidget(button('Svuota cronologia',self.clear_history)); hl.addLayout(hr); self.tabs.addTab(hist_page,'Cronologia')
+        self.editor=VideoEditor(lambda:self.folder,self.reveal_path,self); self.workspaces.addWidget(self.editor)
+        self.workspaces.currentChanged.connect(self.workspace_changed)
+        self.editor.refresh_folder(); self.editor.change_folder.clicked.connect(self.choose_folder)
         self.render_history(); self.refresh_quality(); self.refresh_actions(); self.apply_theme(); QApplication.styleHints().colorSchemeChanged.connect(lambda _: self.apply_theme())
-        QTimer.singleShot(0,self.fit_initial_window); QTimer.singleShot(200,self.suggest_clipboard)
+        QTimer.singleShot(0,self.fit_initial_window); QTimer.singleShot(0,self.sync_navigation_geometry); QTimer.singleShot(200,self.suggest_clipboard)
+
+    def show_workspace(self,index):
+        self.workspaces.setCurrentIndex(index)
+        (self.download_nav if index==0 else self.editing_nav).setChecked(True)
+
+    def sync_navigation_geometry(self):
+        if hasattr(self,'nav_panel'):
+            self.nav_panel.move(self.nav_shell.width()-self.nav_width,0)
+            self.nav_panel.resize(self.nav_width,self.nav_shell.height())
+
+    def resizeEvent(self,event):
+        super().resizeEvent(event)
+        self.sync_navigation_geometry()
+
+    def set_navigation_width(self,value):
+        self.nav_shell.setFixedWidth(int(value)); self.sync_navigation_geometry()
+
+    def navigation_finished(self):
+        self.nav_shell.setVisible(self.nav_open)
+        self.nav_button.setVisible(not self.nav_open)
+        self.sync_navigation_geometry()
+
+    def set_navigation(self,expanded):
+        if self.nav_open==expanded: return
+        self.nav_animation.stop(); self.nav_open=expanded
+        self.settings.setValue('navigation/expanded',expanded)
+        self.nav_escape.setEnabled(expanded)
+        if expanded:
+            self.nav_shell.show(); self.nav_button.hide()
+        else:
+            focus=QApplication.focusWidget()
+            self.nav_button.show()
+            if focus is not None and self.nav_panel.isAncestorOf(focus): self.nav_button.setFocus()
+        self.nav_animation.setStartValue(self.nav_shell.width()); self.nav_animation.setEndValue(self.nav_width if expanded else 0); self.nav_animation.start()
+
+    def open_navigation(self): self.set_navigation(True)
+    def hide_navigation(self): self.set_navigation(False)
+
+    def workspace_changed(self,index):
+        if index==0: self.editor.suspend_workspace()
+        else: self.editor.refresh_folder(); self.editor.resume_workspace()
 
     def fit_initial_window(self):
         # Only startup adjusts geometry. Download events, metadata and tab switches
@@ -154,7 +268,8 @@ class Window(QWidget):
     def apply_theme(self):
         dark=self.appearance=='dark' or (self.appearance=='auto' and QApplication.styleHints().colorScheme()==Qt.ColorScheme.Dark)
         bg,panel,field,fg,muted,border,hover,selected=('#18181b','#232327','#29292e','#f5f5f6','#b0b0ba','#393940','#34343a','#40262a') if dark else ('#f5f5f7','#ffffff','#f0f0f3','#202024','#64646f','#d9d9df','#e5e5ea','#ffe7e8')
-        self.setStyleSheet(f'''QWidget {{ background:{bg}; color:{fg}; font-size:12px; }} QLabel {{background:transparent;}} QLabel#brand {{font-size:20px;font-weight:700;}} QLabel#strong {{font-size:13px;font-weight:600;}} QLabel#muted,QLabel#foot {{color:{muted};font-size:12px;}} QLabel#eyebrow {{color:{muted};font-size:11px;font-weight:600;}} QLabel#thumbnail {{background:{field};border-radius:8px;color:{muted};}} QFrame#panel {{background:{panel};border:1px solid {border};border-radius:13px;}} QFrame#panel QLabel {{background:transparent;}} QFrame#panel QLabel#thumbnail {{background:{field};}} QPushButton {{background:{field};border:1px solid {border};border-radius:8px;padding:4px 8px;font-weight:500;}} QPushButton:hover {{background:{hover};}} QPushButton:disabled {{color:{muted};}} QPushButton#mode {{background:{panel};padding:3px;border-radius:9px;}} QPushButton#mode:checked {{background:{selected};border:2px solid #ed343d;}} QPushButton#primary {{background:#df202b;color:white;border:0;font-size:15px;font-weight:700;}} QPushButton#primary:hover {{background:#bd1520;}} QPushButton#primary:disabled {{background:{field};color:{muted};}} QLineEdit,QComboBox {{background:{field};border:1px solid {border};border-radius:8px;padding:4px;min-height:15px;selection-background-color:#dd3038;}} QLineEdit:focus,QComboBox:focus {{border:1px solid #ef343d;}} QComboBox::drop-down {{border:0;width:22px;}} QComboBox QAbstractItemView {{background:{panel};color:{fg};selection-background-color:{selected};}} QProgressBar {{background:{border};border:0;border-radius:3px;}} QProgressBar::chunk {{background:#ef343d;border-radius:3px;}} QTabWidget::pane {{border:0;}} QTabBar::tab {{background:transparent;padding:4px 12px;color:{muted};border-bottom:2px solid transparent;}} QTabBar::tab:selected {{color:{fg};border-bottom:2px solid #ef343d;}} QListWidget {{background:{panel};border:1px solid {border};border-radius:10px;padding:5px;}} QListWidget::item {{padding:12px;border-bottom:1px solid {border};}} QListWidget::item:selected {{background:{selected};color:{fg};}} QMenu {{background:{panel};border:1px solid {border};padding:5px;border-radius:8px;}} QMenu::item {{padding:8px 20px;}} QMenu::item:selected {{background:{selected};}} QMenu::separator {{height:1px;background:{border};margin:4px 8px;}} QScrollArea {{border:0;}} QScrollBar:vertical {{background:transparent;width:7px;margin:0;}} QScrollBar::handle:vertical {{background:{border};border-radius:3px;min-height:24px;}} QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical {{height:0;}} QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical {{background:transparent;}} QProgressBar[downloadState="done"]::chunk {{background:#30b968;}} QFrame#panel[downloadState="done"] {{border:1px solid #30b968;}} QLabel[downloadState="done"] {{color:{'#65d98d' if dark else '#187940'};}}''')
+        for b,kind in ((self.nav_button,'expand'),(self.nav_close,'collapse'),(self.pref_button,'gear'),(self.download_nav,'download'),(self.editing_nav,'editing')): b.setIcon(chrome_icon(kind,fg))
+        self.setStyleSheet(f'''QWidget {{ background:{bg}; color:{fg}; font-size:12px; }} QLabel {{background:transparent;}} QLabel#brand {{font-size:20px;font-weight:700;}} QLabel#strong {{font-size:13px;font-weight:600;}} QLabel#muted,QLabel#foot {{color:{muted};font-size:12px;}} QLabel#eyebrow {{color:{muted};font-size:11px;font-weight:600;}} QLabel#thumbnail {{background:{field};border-radius:8px;color:{muted};}} QFrame#panel {{background:{panel};border:1px solid {border};border-radius:13px;}} QFrame#panel QLabel {{background:transparent;}} QFrame#panel QLabel#thumbnail {{background:{field};}} QPushButton {{background:{field};border:1px solid {border};border-radius:8px;padding:4px 8px;font-weight:500;}} QPushButton:hover {{background:{hover};}} QPushButton:disabled {{color:{muted};}} QWidget#navShell,QFrame#navPanel {{background:{field};}} QFrame#navPanel {{border:0;border-right:1px solid {border};}} QLabel#navBrand {{font-size:13px;font-weight:650;}} QPushButton#chrome {{background:transparent;border:0;padding:2px;}} QPushButton#chrome:hover {{background:{hover};}} QPushButton#workspace {{background:transparent;border:0;border-radius:6px;font-size:13px;font-weight:500;padding:7px 10px;text-align:left;}} QPushButton#workspace:hover {{background:{hover};}} QPushButton#workspace:checked {{background:{hover};font-weight:600;}} QPushButton#mode {{background:{panel};padding:3px;border-radius:9px;}} QPushButton#mode:checked {{background:{selected};border:2px solid #ed343d;}} QPushButton#primary {{background:#df202b;color:white;border:0;font-size:15px;font-weight:700;}} QPushButton#primary:hover {{background:#bd1520;}} QPushButton#primary:disabled {{background:{field};color:{muted};}} QLineEdit,QComboBox {{background:{field};border:1px solid {border};border-radius:8px;padding:4px;min-height:15px;selection-background-color:#dd3038;}} QLineEdit:focus,QComboBox:focus {{border:1px solid #ef343d;}} QComboBox::drop-down {{border:0;width:22px;}} QComboBox QAbstractItemView {{background:{panel};color:{fg};selection-background-color:{selected};}} QProgressBar {{background:{border};border:0;border-radius:3px;}} QProgressBar::chunk {{background:#ef343d;border-radius:3px;}} QTabWidget::pane {{border:0;}} QTabBar::tab {{background:transparent;padding:4px 12px;color:{muted};border-bottom:2px solid transparent;}} QTabBar::tab:selected {{color:{fg};border-bottom:2px solid #ef343d;}} QListWidget {{background:{panel};border:1px solid {border};border-radius:10px;padding:5px;}} QListWidget::item {{padding:12px;border-bottom:1px solid {border};}} QListWidget::item:selected {{background:{selected};color:{fg};}} QMenu {{background:{panel};border:1px solid {border};padding:5px;border-radius:8px;}} QMenu::item {{padding:8px 20px;}} QMenu::item:selected {{background:{selected};}} QMenu::separator {{height:1px;background:{border};margin:4px 8px;}} QSlider::groove:horizontal {{height:4px;background:{border};border-radius:2px;}} QSlider::sub-page:horizontal {{background:#df202b;border-radius:2px;}} QSlider::handle:horizontal {{background:{fg};width:11px;margin:-4px 0;border-radius:5px;}} QScrollArea {{border:0;}} QScrollBar:vertical {{background:transparent;width:7px;margin:0;}} QScrollBar::handle:vertical {{background:{border};border-radius:3px;min-height:24px;}} QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical {{height:0;}} QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical {{background:transparent;}} QProgressBar[downloadState="done"]::chunk {{background:#30b968;}} QFrame#panel[downloadState="done"] {{border:1px solid #30b968;}} QLabel[downloadState="done"] {{color:{'#65d98d' if dark else '#187940'};}}''')
     def preferences(self):
         # A transient anchored menu closes on selection, Escape or an outside click.
         menu=QMenu(self); group=QActionGroup(menu); group.setExclusive(True)
@@ -181,7 +296,7 @@ class Window(QWidget):
         text=(f'{platform_name(url)} richiede una sessione autenticata.\n\n'
               'Il motore leggerà i cookie di Safari, anche quelli di altri siti, in memoria. '
               'Non verranno esportati in un file. Il consenso vale per questo video e i relativi tentativi nella sessione corrente. '
-              'macOS potrebbe richiedere Accesso completo al disco per Social Downloader: è un permesso ampio, non obbligatorio per i video pubblici.\n\n'
+              'macOS potrebbe richiedere Accesso completo al disco per Social Studio: è un permesso ampio, non obbligatorio per i video pubblici.\n\n'
               'Vuoi usare la sessione Safari?')
         return QMessageBox.question(self,'Autenticazione Safari',text,QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,QMessageBox.StandardButton.No)==QMessageBox.StandardButton.Yes
     def start_analysis(self, checked=False, automatic=False):
@@ -243,7 +358,8 @@ class Window(QWidget):
         self.estimate.setText(f'≈ {n/1048576:.0f} MB' if n else ''); self.estimate.setVisible(bool(n)); self.estimate.setToolTip('Dimensione indicativa, può variare.')
     def choose_folder(self):
         s=QFileDialog.getExistingDirectory(self,'Destinazione',self.folder)
-        if s: self.folder=s; self.folder_label.setText(shortpath(s)); self.folder_label.setToolTip(s); self.settings.setValue('folder',s)
+        if s:
+            self.folder=s; self.folder_label.setText(shortpath(s)); self.folder_label.setToolTip(s); self.settings.setValue('folder',s); self.settings.sync(); self.editor.refresh_folder()
     def enqueue(self):
         if self.quality.currentData() is None: return
         try: u=canonical_url(self.url.text())
@@ -264,12 +380,16 @@ class Window(QWidget):
         self.active=self.queue.pop(0); self.render_queue(); self.outcome=None; self.set_download_state('active'); self.title.setText(self.active['title']); self.title.setToolTip(self.active['title']); self.status.setText('Preparazione…'); self.status.setToolTip(''); self.percent.setText(''); self.progress.setRange(0,0)
         self.worker=Worker(self.active); self.worker.update.connect(self.update_status); self.worker.outcome.connect(self.finish); self.worker.finished.connect(self.thread_finished); self.refresh_actions(); self.refresh_quality(); self.worker.start()
     def update_status(self,kind,value):
+        if self.outcome is not None: return
         if kind=='title': self.title.setText(value)
         elif kind=='status': self.status.setText(value); self.progress.setRange(0,0); self.percent.setText('')
         elif kind=='progress':
-            f=value.split('|'); percent,speed,eta=f[:3]
+            f=value.split('|');
+            if len(f)<3:
+                logger.warning('Malformed progress line ignored'); return
+            percent,speed,eta=f[:3]
             try: self.progress.setRange(0,1000); self.progress.setValue(int(float(percent.strip().rstrip('%'))*10)); self.percent.setText(percent.strip())
-            except ValueError: self.progress.setRange(0,0); self.percent.setText('')
+            except (ValueError,OverflowError): self.progress.setRange(0,0); self.percent.setText('')
             sizes=''
             if len(f)>=6:
                 try:
@@ -279,11 +399,18 @@ class Window(QWidget):
     def stop(self):
         if self.worker: self.suspended=True; self.pause.setEnabled(False); self.status.setText('Interruzione in corso…'); self.worker.job.cancel()
     def finish(self,state,message,details):
+        if self.outcome is not None or not self.active: return
         self.outcome=state; self.set_download_state(state); self.last=dict(self.active,state=state,file=message if state=='done' else '')
         self.progress.setRange(0,100); self.progress.setValue(100 if state=='done' else 0); self.percent.setText('100%' if state=='done' else '')
         if state=='done':
-            self.title.setText('✓ Download completato'); self.status.setText(details); self.status.setToolTip(details); self.history.insert(0,dict({k:v for k,v in self.last.items() if k!='safari'},details=details,date=datetime.now().isoformat(timespec='minutes'))); self.history=self.history[:500]; self.save_history(); self.render_history()
-            if self.notifications: notify(self.active['title'])
+            self.title.setText('✓ Download completato'); self.status.setText(details); self.status.setToolTip(details)
+            # A history or notification failure cannot invalidate a verified, published file.
+            try:
+                self.history.insert(0,dict({k:v for k,v in self.last.items() if k!='safari'},details=details,date=datetime.now().isoformat(timespec='minutes'))); self.history=self.history[:500]; self.save_history(); self.render_history()
+            except Exception: logger.exception('History update failed after successful download')
+            if self.notifications:
+                try: notify(self.active['title'])
+                except Exception: logger.exception('Notification failed after successful download')
         elif state=='paused': self.title.setText('Download interrotto'); self.status.setText('Dati parziali conservati.'); self.suspended=True
         elif state=='auth': self.title.setText('Accesso richiesto'); self.status.setText(message); self.status.setToolTip(message); self.suspended=True
         else: self.title.setText('Download non riuscito'); self.status.setText(message); self.status.setToolTip(message); self.suspended=True
@@ -292,7 +419,7 @@ class Window(QWidget):
         if self.closing: self.close()
         elif not self.suspended: QTimer.singleShot(300,self.run_next)
     def refresh_actions(self):
-        self.pause.setVisible(bool(self.worker)); self.pause.setEnabled(bool(self.worker)); self.retry.setVisible(not self.worker and bool(self.last) and self.last['state']!='done'); self.reveal.setVisible(not self.worker and bool(self.last) and self.last['state']=='done'); self.idle_action.setVisible(not self.worker and not self.last); self.log_button.setEnabled(bool(self.worker or self.last or self.failed_url))
+        self.pause.setVisible(bool(self.worker)); self.pause.setEnabled(bool(self.worker)); self.retry.setVisible(not self.worker and bool(self.last) and self.last['state']!='done'); self.reveal.setVisible(not self.worker and bool(self.last) and self.last['state']=='done'); self.idle_action.setVisible(not self.worker and not self.last); self.log_button.setEnabled(bool(self.worker or self.last or self.failed_url)); self.edit_last.setVisible(not self.worker and bool(self.last) and self.last['state']=='done' and self.last.get('mode')!='m4a')
     def retry_last(self):
         if not self.last or self.worker: return
         item={k:self.last[k] for k in ('url','height','mode','folder','title')}
@@ -316,10 +443,20 @@ class Window(QWidget):
     def show_history(self):
         i=self.hlist.currentRow()
         if 0<=i<len(self.history): self.reveal_path(self.history[i]['file'])
+    def open_editor(self,path):
+        if not path: return
+        self.show_workspace(1); self.editor.add_files([path])
+    def edit_last_file(self):
+        if self.last and self.last.get('state')=='done': self.open_editor(self.last.get('file'))
+    def edit_history_file(self):
+        i=self.hlist.currentRow()
+        if 0<=i<len(self.history): self.open_editor(self.history[i].get('file'))
     def closeEvent(self,event):
+        if not self.closing and self.editor.busy:
+            if QMessageBox.question(self,'Esportazione in corso','Annullare l’esportazione e chiudere?')!=QMessageBox.StandardButton.Yes: event.ignore(); return
         if not self.closing and (self.worker or self.queue):
-            if QMessageBox.question(self,'Chiudere Social Downloader?','I download parziali restano sul disco. La coda in attesa sarà rimossa.')!=QMessageBox.StandardButton.Yes: event.ignore(); return
-        self.closing=True; self.timer.stop()
+            if QMessageBox.question(self,'Chiudere Social Studio?','I download parziali restano sul disco. La coda in attesa sarà rimossa.')!=QMessageBox.StandardButton.Yes: event.ignore(); return
+        self.closing=True; self.timer.stop(); self.editor.shutdown()
         if self.worker or self.preview_worker:
             if self.worker: self.stop()
             event.ignore()
