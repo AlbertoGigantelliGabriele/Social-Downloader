@@ -1,23 +1,51 @@
 # Social Downloader for macOS
 
-A lightweight, native-inspired desktop downloader for videos you are authorized to save.
+Download videos from YouTube, Instagram and TikTok with a clean, native-inspired macOS interface. No ads or intermediary download websites.
 
-Supports YouTube, Instagram and TikTok, with video previews, selectable quality, original video, MP4 and audio modes, a download queue, history, completion notifications and light/dark appearance.
+[**Download releases**](https://github.com/AlbertoGigantelliGabriele/Social-Downloader/releases) · [Privacy](PRIVACY.md)
 
-## Download
+![Social Downloader — dark mode, media preview, format selection and completed download](docs/interface-preview.svg)
 
-The first public macOS beta is being prepared. No installable DMG has been published yet.
+*Illustrative preview based on the working macOS interface. Demo video and metadata are fictional; the current interface is in Italian.*
 
-[Releases](https://github.com/AlbertoGigantelliGabriele/Social-Downloader/releases)
+## Features
 
-The intended initial release targets Apple Silicon and will bundle its runtime dependencies. It will not be Apple-notarized. Do not disable Gatekeeper globally.
+- Original-quality downloads without unnecessary re-encoding.
+- MP4 mode for iMovie compatibility, subject to available formats.
+- Audio-only M4A mode.
+- Video previews and available quality selection.
+- Download queue, history and completion notifications.
+- Light, dark and system appearance.
+- Automatic retries, partial download recovery when supported, and final file checks.
+- Optional Safari authentication for Instagram and TikTok when sign-in is required.
+
+## Download and installation
+
+The first public Apple Silicon beta is being prepared. **No installable DMG has been published yet.** Check [Releases](https://github.com/AlbertoGigantelliGabriele/Social-Downloader/releases) for availability.
+
+The planned distribution is a self-contained macOS application with runtime dependencies bundled, so end users will not need Python, PyCharm or Homebrew.
+
+Once the DMG is available:
+
+1. Download the Apple Silicon DMG from Releases.
+2. Open it and drag Social Downloader into Applications.
+3. Launch Social Downloader.
+
+The initial beta is expected to be unsigned or not notarized by Apple. Only open software from a source you trust; never disable Gatekeeper globally.
 
 ## Privacy and responsible use
 
-Downloads are processed locally, with no intermediary download service. Optional Safari authentication is requested explicitly when Instagram or TikTok requires sign-in. Reading Safari cookies may involve access to cookies from other sites and macOS Full Disk Access; this permission is optional and should be revoked when no longer needed. No cookie exports or credentials should be shared.
+Downloads are processed locally, with no intermediary download service. Optional Safari authentication is requested explicitly when Instagram or TikTok requires sign-in. Reading Safari cookies may involve cookies from other sites and macOS Full Disk Access, a broad optional permission. Revoke it when no longer needed. No cookie exports or credentials should be shared.
+
+See the [privacy information](PRIVACY.md) for details.
 
 Only download content you are authorized to save and respect applicable law and platform terms.
 
-## Status
+## Project status and roadmap
 
-Public beta preparation. Compatibility across different Macs and media formats is not yet established. Source code, build instructions and third-party notices will accompany the release.
+- Local macOS prototype tested with real social-media downloads.
+- Public Apple Silicon beta: packaging and compatibility testing pending.
+- Third-party distribution licenses and notices: review pending.
+- English interface and Apple notarization: possible future improvements.
+
+Platform access, quality and authentication requirements can change. Compatibility across Macs and media formats is not yet established. Source code, build instructions and third-party notices will accompany the release.
