@@ -6,7 +6,9 @@ import math
 import subprocess
 from fractions import Fraction
 from engine import binary
-from overlay import Overlay
+from overlay import Overlay, FRAME_COUNT, FRAME_WIDTH
+
+PREVIEW_FPS = 30
 
 @dataclass(frozen=True)
 class Framing:
@@ -90,12 +92,38 @@ def frame_index_args(path, meta):
     return ['-v','error','-protocol_whitelist','file','-select_streams',str(meta['index']),'-show_frames','-show_entries','frame=best_effort_timestamp_time','-of','json',str(Path(path).resolve())]
 
 
+def _follow_graph(base, overlay, width, delay):
+    # Match the entire animation to the selected duration. Only decode from
+    # the current frame when the editor seeks into the middle of the clip.
+    rate = FRAME_COUNT / Fraction(str(overlay.duration)).limit_denominator(100000)
+    first = min(FRAME_COUNT-1, math.floor((max(0,-delay)+1e-6)*rate))
+    pattern = Path(overlay.path).resolve().parent / '%03d.png'
+    args = ['-threads','1','-f','image2','-framerate',str(rate),'-start_number',str(first),
+            '-protocol_whitelist','file','-i',str(pattern)]
+    ow = max(2,round(width*overlay.scale*FRAME_WIDTH/1080/2)*2)
+    # Exact time base for 30/60 Hz and centisecond controls. Retain the
+    # fractional frame on a seek so subsequent frames stay on the same clock.
+    shift = round((delay+float(first/rate))*12000000)
+    filters = ['settb=1/12000000',f"setpts='max(0,PTS-STARTPTS+({shift}))'"]
+    if ow != FRAME_WIDTH:
+        filters += [f'scale={ow}:-2:flags=lanczos']
+    filters += ['setsar=1','format=rgba']
+    if overlay.opacity != 1:
+        filters += [f'colorchannelmixer=aa={overlay.opacity:.6f}']
+    end = delay+overlay.duration
+    g = (base + ';[1:v:0]' + ','.join(filters) + '[ov];'
+         f'[v][ov]overlay=x=(W-w)*{overlay.x:.6f}:y=(H-h)*{overlay.y:.6f}:'
+         f"eof_action=pass:repeatlast=0:enable='gte(t,{max(0,delay):.6f})*lt(t,{end:.6f})'[final]")
+    return args,g,'[final]'
+
+
 def overlay_graph(base, overlay, width, height, fps, offset):
     if overlay is None: return [],base,'[v]'
     overlay.validate()
     delay=overlay.start-offset
     # An already-ended overlay must not affect the base video.
     if delay+overlay.duration<=0: return [],base,'[v]'
+    if overlay.sequence: return _follow_graph(base,overlay,width,delay)
     still=overlay.generated or Path(overlay.path).suffix.lower() in ('.png','.jpg','.jpeg','.webp')
     args=(['-loop','1','-framerate',str(fps)] if still else [])+['-protocol_whitelist','file','-i',str(Path(overlay.path).resolve())]
     ow=max(2,round(width*overlay.scale*(.41 if overlay.generated else 1)/2)*2)
@@ -109,10 +137,10 @@ def overlay_graph(base, overlay, width, height, fps, offset):
     return args,g,'[final]'
 
 
-def preview_args(path, meta, framing, start, playing=False, overlay=None, trim_start=0):
-    args=['-hide_banner','-loglevel','error','-nostdin','-filter_complex_threads','2','-ss',f'{max(0,start-.000001):.6f}']
+def preview_args(path, meta, framing, start, playing=False, overlay=None, trim_start=0, width=270):
+    args=['-hide_banner','-loglevel','error','-nostdin','-filter_complex_threads','2','-threads','2','-ss',f'{max(0,start-.000001):.6f}']
     if playing: args+=['-re']
-    inputs,g,label=overlay_graph(graph(meta['index'],framing,270,480,15 if playing else None),overlay,270,480,30,start-trim_start)
+    inputs,g,label=overlay_graph(graph(meta['index'],framing,width,width*16//9,PREVIEW_FPS if playing else None),overlay,width,width*16//9,30,start-trim_start)
     args+=['-protocol_whitelist','file','-i',str(Path(path).resolve()),*inputs,'-filter_complex',g,'-map',label,'-an','-sn','-dn']
     if not playing: args+=['-frames:v','1']
     return args+['-threads','2','-pix_fmt','rgb24','-f','rawvideo','pipe:1']
@@ -123,7 +151,7 @@ def export_args(path, meta, framing, start, end, output, fps=30, audio=False, ov
         raise ValueError('Seleziona almeno un fotogramma alla frequenza di esportazione.')
     if fps not in (30,60): raise ValueError('FPS non validi.')
     inputs,g,label=overlay_graph(graph(meta['index'],framing,1080,1920,fps,end-start),overlay,1080,1920,fps,0)
-    args=['-hide_banner','-loglevel','error','-nostdin','-n','-filter_complex_threads','2','-ss',f'{max(0,start-.000001):.6f}',
+    args=['-hide_banner','-loglevel','error','-nostdin','-n','-filter_complex_threads','2','-threads','2','-ss',f'{max(0,start-.000001):.6f}',
           '-protocol_whitelist','file','-i',str(Path(path).resolve()),*inputs,'-t',f'{end-start:.6f}','-filter_complex',g,'-map',label]
     args+=['-map','0:a:0?','-c:a','aac','-b:a','192k'] if audio else ['-an']
     return args+['-sn','-dn','-c:v','libx264','-preset','fast','-crf','19','-threads','4','-pix_fmt','yuv420p',

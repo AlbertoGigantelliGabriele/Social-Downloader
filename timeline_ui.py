@@ -6,11 +6,11 @@ from PySide6.QtWidgets import QWidget,QSizePolicy
 class Timeline(QWidget):
     changed=Signal(int,int,int); overlayMoved=Signal(float); zoomChanged=Signal(int); togglePlayback=Signal()
     def __init__(self):
-        super().__init__(); self.idx=None; self.a=0; self.b=0; self.p=0; self.drag=None; self.thumbs=[]; self.zoom=1; self.left=0.; self.overlay=None; self.undo=[]; self.redo=[]
+        super().__init__(); self.idx=None; self.a=0; self.b=0; self.p=0; self.drag=None; self.thumb_key=None; self.thumbs=[]; self.zoom=1; self.left=0.; self.overlay=None; self.undo=[]; self.redo=[]
         self.setMinimumHeight(78); self.setMaximumHeight(96); self.setSizePolicy(QSizePolicy.Policy.Expanding,QSizePolicy.Policy.Fixed); self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setToolTip('Trascina i bordi gialli per tagliare. Frecce: un frame; Maiusc: 10. Rotella: zoom. I/O: taglio al cursore.')
     def reset(self,idx,a=0,b=None,p=0):
-        self.idx=idx; self.a,self.b=idx.bounds(a,idx.count if b is None else b); self.p=min(idx.count-1,p); self.zoom=1; self.left=0; self.thumbs=[]; self.undo=[]; self.redo=[]; self.update()
+        self.idx=idx; self.a,self.b=idx.bounds(a,idx.count if b is None else b); self.p=min(idx.count-1,p); self.zoom=1; self.left=0; self.thumb_key=None; self.thumbs=[]; self.undo=[]; self.redo=[]; self.update()
     def sizeHint(self): return QSize(340,84)
     def span(self): return self.idx.end/self.zoom if self.idx else 1
     def px(self,t): return 8+(t-self.left)/self.span()*max(1,self.width()-16)
@@ -45,7 +45,7 @@ class Timeline(QWidget):
         q.fillRect(QRectF(8,18,self.width()-16,37),QColor('#39414b'))
         if self.thumbs:
             for i,img in enumerate(self.thumbs):
-                x=self.px(i*self.idx.end/len(self.thumbs)); w=self.px((i+1)*self.idx.end/len(self.thumbs))-x
+                x=self.px(self.left+i*span/len(self.thumbs)); w=self.px(self.left+(i+1)*span/len(self.thumbs))-x
                 if img and not img.isNull() and x+w>=8 and x<=self.width(): q.drawImage(QRectF(x,18,w,37),img)
         xa,xb=self.px(self.idx.time(self.a)),self.px(self.idx.time(self.b)); q.fillRect(QRectF(8,18,max(0,xa-8),37),QColor(0,0,0,165)); q.fillRect(QRectF(xb,18,max(0,self.width()-8-xb),37),QColor(0,0,0,165)); q.setPen(QPen(QColor('#ffd000'),2)); q.drawRect(QRectF(xa,18,xb-xa,37))
         for x in (xa,xb): q.fillRect(QRectF(x-3,18,6,37),QColor('#ffd000'))

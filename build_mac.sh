@@ -17,5 +17,5 @@ done
 /usr/bin/iconutil -c icns "$ICONSET_DIR" -o "$ICON_ICNS"
 rm -rf "$ICONSET_DIR"
 "$PYTHON" -m pip install 'pyinstaller>=6,<7'
-"$PYTHON" -m PyInstaller --noconfirm --clean --windowed --name "Social Studio" --icon assets/YTD.icns --add-data assets/YTD.png:assets --osx-bundle-identifier local.ytd.app --collect-all yt_dlp --collect-all yt_dlp_ejs --collect-all curl_cffi --copy-metadata curl-cffi --copy-metadata yt-dlp --copy-metadata yt-dlp-ejs main.py
+"$PYTHON" -m PyInstaller --noconfirm --clean --windowed --name "Social Studio" --icon assets/YTD.icns --add-data assets:assets --osx-bundle-identifier local.ytd.app --collect-all yt_dlp --collect-all yt_dlp_ejs --collect-all curl_cffi --copy-metadata curl-cffi --copy-metadata yt-dlp --copy-metadata yt-dlp-ejs main.py
 if [[ "${YTD_NO_OPEN:-0}" != 1 ]]; then /usr/bin/open dist; fi

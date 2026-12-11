@@ -17,7 +17,7 @@ from PySide6.QtCore import Qt, QThread, Signal, QSettings, QUrl, QTimer, QSize, 
 from PySide6.QtGui import QDesktopServices, QIcon, QPixmap, QImage, QActionGroup, QPainter, QPainterPath, QColor, QPen, QShortcut, QKeySequence
 from PySide6.QtWidgets import (QApplication, QWidget, QLabel, QLineEdit, QComboBox, QPushButton,
     QProgressBar, QVBoxLayout, QHBoxLayout, QFileDialog, QMessageBox, QFrame, QButtonGroup,
-    QMenu, QListWidget, QListWidgetItem, QTabWidget, QScrollArea, QSizePolicy, QLayout, QStackedWidget)
+    QMenu, QListWidget, QListWidgetItem, QTabWidget, QScrollArea, QSizePolicy, QLayout, QStackedWidget, QBoxLayout)
 from engine import DownloadJob, canonical_url, platform_name, AuthenticationRequired
 from preview import analyze, choices, thumbnail, direct_tiktok_allowed, UnsupportedVideo
 from editor_ui import VideoEditor
@@ -64,12 +64,35 @@ class PreviewWorker(QThread):
 def label(text='',name=''):
     w=QLabel(text); w.setTextFormat(Qt.TextFormat.PlainText); w.setWordWrap(True); w.setObjectName(name); return w
 
+class QualityBox(QComboBox):
+    def paintEvent(self,event):
+        super().paintEvent(event)
+        if not self.isEnabled():return
+        painter=QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(self.palette().text(),1.5))
+        x,y=self.width()-13,self.height()/2
+        painter.drawLine(QPointF(x-4,y-2),QPointF(x,y+2))
+        painter.drawLine(QPointF(x,y+2),QPointF(x+4,y-2))
+        painter.end()
+
+
+class DownloadPage(QWidget):
+    """Use the width available after the navigation panel and scrollbar."""
+    def resizeEvent(self,event):
+        super().resizeEvent(event)
+        if hasattr(self,'panes'):
+            wide=self.width()>=625
+            self.panes.setDirection(QBoxLayout.Direction.LeftToRight if wide else QBoxLayout.Direction.TopToBottom)
+            self.panes.setStretch(0,4 if wide else 1)
+            self.panes.setStretch(1,3 if wide else 0)
+
 class ResponsiveThumbnail(QLabel):
     """Keep the image proportional as the user resizes the preview card."""
     def __init__(self):
-        super().__init__('▶'); self._source=QPixmap(); self.setObjectName('thumbnail')
+        super().__init__(''); self._source=QPixmap(); self.setObjectName('thumbnail')
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.setMinimumSize(96,54)
+        self.setMinimumSize(96,78)
         self.setSizePolicy(QSizePolicy.Policy.Expanding,QSizePolicy.Policy.Expanding)
     def sizeHint(self): return QSize(96,54)
     def minimumSizeHint(self): return QSize(96,54)
@@ -118,6 +141,10 @@ def chrome_icon(kind,color):
         direction=1 if kind=='expand' else -1
         for center in (8,15):
             painter.drawLine(QPointF(center-2.5*direction,6),QPointF(center+3*direction,12)); painter.drawLine(QPointF(center+3*direction,12),QPointF(center-2.5*direction,18))
+    elif kind=='video':
+        painter.drawRoundedRect(QRectF(1.5,4.5,21,15),3,3)
+        triangle=QPainterPath(); triangle.moveTo(10,9); triangle.lineTo(15,12); triangle.lineTo(10,15); triangle.closeSubpath()
+        painter.fillPath(triangle,QColor(color))
     elif kind=='download':
         painter.drawLine(QPointF(12,3),QPointF(12,15)); painter.drawLine(QPointF(7,10),QPointF(12,15)); painter.drawLine(QPointF(12,15),QPointF(17,10)); painter.drawLine(QPointF(4,17),QPointF(4,21)); painter.drawLine(QPointF(4,21),QPointF(20,21)); painter.drawLine(QPointF(20,21),QPointF(20,17))
     else:
@@ -173,30 +200,66 @@ class Window(QWidget):
         self.nav_escape=QShortcut(QKeySequence('Escape'),self); self.nav_escape.activated.connect(self.hide_navigation); self.nav_escape.setEnabled(self.nav_open)
         self.workspaces=QStackedWidget(); outer.addWidget(self.workspaces,1)
         self.tabs=QTabWidget(); self.workspaces.addWidget(self.tabs)
-        page=QWidget(); scroll=QScrollArea(); scroll.setWidgetResizable(True); scroll.setFrameShape(QFrame.Shape.NoFrame); scroll.setWidget(page); self.tabs.addTab(scroll,'Scarica video'); self.download_page=page; self.scroll=scroll; scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff); scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        layout=QVBoxLayout(page); layout.setContentsMargins(1,3,1,1); layout.setSpacing(5)
-        link=QHBoxLayout(); self.url=QLineEdit(); self.url.setPlaceholderText('Incolla un link video'); self.url.setClearButtonEnabled(True); link.addWidget(self.url,1); link.addWidget(button('Incolla',self.paste)); self.analyze_btn=button('Analizza',self.start_analysis); link.addWidget(self.analyze_btn); layout.addLayout(link)
+        page=DownloadPage(); scroll=QScrollArea(); scroll.setWidgetResizable(True); scroll.setFrameShape(QFrame.Shape.NoFrame); scroll.setWidget(page); self.tabs.addTab(scroll,'Download'); self.download_page=page; self.scroll=scroll; scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff); scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        layout=QVBoxLayout(page); layout.setContentsMargins(4,9,4,4); layout.setSpacing(11)
+        link=QHBoxLayout(); self.url=QLineEdit(); self.url.setPlaceholderText('Link YouTube, Instagram o TikTok'); self.url.setFixedHeight(30); self.url.setClearButtonEnabled(True); link.addWidget(self.url,1); self.paste_btn=button('Incolla',self.paste); self.paste_btn.setMinimumHeight(30); link.addWidget(self.paste_btn); self.analyze_btn=button('Analizza',self.start_analysis); self.analyze_btn.setMinimumHeight(30); link.addWidget(self.analyze_btn); layout.addLayout(link)
         self.timer=QTimer(self); self.timer.setSingleShot(True); self.timer.setInterval(650); self.timer.timeout.connect(lambda:self.start_analysis(automatic=True)); self.url.textChanged.connect(self.changed); self.url.returnPressed.connect(self.start_analysis)
-        card,cl=section(); pr=QHBoxLayout(); self.thumb=ResponsiveThumbnail(); pr.addWidget(self.thumb,1)
-        info=QVBoxLayout(); info.setSpacing(3); self.ptitle=label('Anteprima video','strong'); self.pmeta=label('','muted'); self.ptitle.setMaximumHeight(30); self.pmeta.setMaximumHeight(29); info.addWidget(self.ptitle); info.addWidget(self.pmeta); pr.addLayout(info,4); cl.addLayout(pr); card.setMinimumHeight(72); card.setSizePolicy(QSizePolicy.Policy.Expanding,QSizePolicy.Policy.Expanding); layout.addWidget(card,1)
-        modes=QHBoxLayout(); self.group=QButtonGroup(self); self.group.setExclusive(True)
-        for name,sub,mode in [('Originale','Qualità massima','mkv'),('MP4','Compatibile con iMovie','mp4'),('Solo audio','M4A','m4a')]:
-            b=QPushButton(name+'\n'+sub); b.setObjectName('mode'); b.setCheckable(True); b.setMinimumHeight(39); b.setChecked(mode==self.mode); b.clicked.connect(lambda checked,m=mode:self.set_mode(m)); self.group.addButton(b); modes.addWidget(b,1)
-        layout.addLayout(modes)
-        opts,ol=section(); row=QHBoxLayout(); row.addWidget(label('Qualità','strong')); self.estimate=label('','muted'); self.estimate.setWordWrap(False); row.addWidget(self.estimate); row.addStretch(); self.quality=QComboBox(); self.quality.setMinimumWidth(156); self.quality.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon); self.quality.setMinimumContentsLength(12); self.quality.currentIndexChanged.connect(self.estimate_changed); row.addWidget(self.quality); ol.addLayout(row)
-        self.hint=label('','muted'); ol.addWidget(self.hint); row=QHBoxLayout(); row.addWidget(label('Destinazione','strong')); self.folder_label=label(shortpath(self.folder),'muted'); self.folder_label.setWordWrap(False); self.folder_label.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Fixed); self.folder_label.setToolTip(self.folder); row.addWidget(self.folder_label,1); row.addWidget(button('Modifica',self.choose_folder)); ol.addLayout(row); layout.addWidget(opts)
-        self.start=button('Scarica video',self.enqueue,'primary'); self.start.setMinimumHeight(32); self.start.setToolTip('Scarica soltanto contenuti che sei autorizzato a salvare.'); self.start.setEnabled(False); layout.addWidget(self.start)
+        page.panes=QBoxLayout(QBoxLayout.Direction.TopToBottom)
+        page.panes.setSpacing(12)
+        layout.addLayout(page.panes,1)
+        stage=QFrame(); stage.setObjectName('videoStage')
+        preview=QVBoxLayout(stage); preview.setContentsMargins(14,14,14,14); preview.setSpacing(5)
+        self.thumb=ResponsiveThumbnail()
+        self.ptitle=label('Anteprima video','strong')
+        self.pmeta=label('Incolla un link per vedere l’anteprima.','muted')
+        for line in (self.ptitle,self.pmeta):
+            line.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Preferred)
+            line.setMaximumHeight(34)
+        preview.addWidget(self.thumb,1)
+        preview.addWidget(self.ptitle); preview.addWidget(self.pmeta)
+        page.panes.addWidget(stage,4)
+        opts,ol=section(); ol.setContentsMargins(14,14,14,14); ol.setSpacing(9)
+        page.panes.addWidget(opts,3)
+        ol.addWidget(label('Formato','strong'))
+        modes=QHBoxLayout(); modes.setSpacing(5)
+        self.group=QButtonGroup(self); self.group.setExclusive(True)
+        for name,mode in [('Originale','mkv'),('MP4','mp4'),('Solo audio','m4a')]:
+            b=QPushButton(name); b.setObjectName('mode'); b.setCheckable(True)
+            b.setMinimumHeight(30); b.setChecked(mode==self.mode)
+            b.clicked.connect(lambda checked,m=mode:self.set_mode(m))
+            self.group.addButton(b); modes.addWidget(b,1)
+        ol.addLayout(modes)
+        self.format_note=label('','muted'); self.format_note.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Preferred); ol.addWidget(self.format_note)
+        ol.addSpacing(4)
+        row=QHBoxLayout(); row.addWidget(label('Qualità','strong'))
+        self.estimate=label('','muted'); self.estimate.setWordWrap(False)
+        row.addStretch(); row.addWidget(self.estimate); ol.addLayout(row)
+        self.quality=QualityBox()
+        self.quality.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.quality.setMinimumContentsLength(12); self.quality.currentIndexChanged.connect(self.estimate_changed)
+        ol.addWidget(self.quality)
+        self.hint=label('','muted'); ol.addWidget(self.hint)
+        ol.addSpacing(4)
+        row=QHBoxLayout(); row.addWidget(label('Destinazione','strong')); row.addStretch()
+        row.addWidget(button('Modifica…',self.choose_folder)); ol.addLayout(row)
+        self.folder_label=label(shortpath(self.folder),'muted'); self.folder_label.setWordWrap(False)
+        self.folder_label.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Fixed)
+        self.folder_label.setToolTip(self.folder); ol.addWidget(self.folder_label)
+        ol.addStretch(1)
+        self.start=button('Scarica video',self.enqueue,'primary'); self.start.setMinimumHeight(35)
+        self.start.setToolTip('Scarica soltanto contenuti che sei autorizzato a salvare.')
+        self.start.setEnabled(False); ol.addWidget(self.start)
         panel,pl=section(); self.status_panel=panel; row=QHBoxLayout(); self.title=label('Pronto per il download','strong'); self.title.setWordWrap(False); self.title.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Fixed); row.addWidget(self.title,1); self.percent=label('','strong'); row.addWidget(self.percent); pl.addLayout(row)
         self.progress=QProgressBar(); self.progress.setRange(0,100); self.progress.setTextVisible(False); self.progress.setFixedHeight(6); self.progress.setValue(0); pl.addWidget(self.progress)
         self.status=label('Nessun trasferimento in corso','muted'); self.status.setWordWrap(False); self.status.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Fixed); pl.addWidget(self.status)
-        self.actions=QHBoxLayout(); self.pause=button('Interrompi',self.stop); self.retry=button('Riprova / riprendi',self.retry_last); self.reveal=button('Mostra file',self.show_last); self.actions.addWidget(self.pause); self.actions.addWidget(self.retry); self.actions.addWidget(self.reveal); self.edit_last=button('Editor',self.edit_last_file); self.actions.addWidget(self.edit_last); self.idle_action=button('Mostra file',self.show_last); self.idle_action.setEnabled(False); self.actions.addWidget(self.idle_action); self.actions.addStretch(); self.log_button=button('Log',lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(str(LOG)))); self.actions.addWidget(self.log_button); pl.addLayout(self.actions); layout.addWidget(panel)
+        self.actions=QHBoxLayout(); self.pause=button('Interrompi',self.stop); self.retry=button('Riprova / riprendi',self.retry_last); self.reveal=button('Mostra file',self.show_last); self.actions.addWidget(self.pause); self.actions.addWidget(self.retry); self.actions.addWidget(self.reveal); self.edit_last=button('Editor',self.edit_last_file); self.actions.addWidget(self.edit_last); self.actions.addStretch(); self.log_button=button('Log',lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(str(LOG)))); self.actions.addWidget(self.log_button); pl.addLayout(self.actions); layout.addWidget(panel)
         queue_page=QWidget(); ql=QVBoxLayout(queue_page); ql.addWidget(label('In attesa di download','strong')); self.qlist=QListWidget(); ql.addWidget(self.qlist,1); qr=QHBoxLayout(); qr.addWidget(button('Rimuovi selezionato',self.remove_queue)); qr.addWidget(button('Avvia coda',self.resume_queue)); ql.addLayout(qr); self.tabs.addTab(queue_page,'Coda (0)')
         hist_page=QWidget(); hl=QVBoxLayout(hist_page); hl.addWidget(label('Download completati','strong')); self.hlist=QListWidget(); hl.addWidget(self.hlist,1); hr=QHBoxLayout(); hr.addWidget(button('Mostra nel Finder',self.show_history)); hr.addWidget(button('Apri in Editor',self.edit_history_file)); hr.addWidget(button('Svuota cronologia',self.clear_history)); hl.addLayout(hr); self.tabs.addTab(hist_page,'Cronologia')
         self.editor=VideoEditor(lambda:self.folder,self.reveal_path,self); self.workspaces.addWidget(self.editor)
         self.workspaces.currentChanged.connect(self.workspace_changed)
         self.editor.refresh_folder(); self.editor.change_folder.clicked.connect(self.choose_folder)
-        self.render_history(); self.refresh_quality(); self.refresh_actions(); self.apply_theme(); QApplication.styleHints().colorSchemeChanged.connect(lambda _: self.apply_theme())
-        QTimer.singleShot(0,self.fit_initial_window); QTimer.singleShot(0,self.sync_navigation_geometry); QTimer.singleShot(200,self.suggest_clipboard)
+        self.reset_thumbnail(); self.render_history(); self.refresh_quality(); self.refresh_actions(); self.apply_theme(); QApplication.styleHints().colorSchemeChanged.connect(lambda _: self.apply_theme())
+        QTimer.singleShot(0,self.fit_initial_window); QTimer.singleShot(0,self.sync_navigation_geometry)
 
     def show_workspace(self,index):
         self.workspaces.setCurrentIndex(index)
@@ -257,7 +320,7 @@ class Window(QWidget):
         width=max(1,self.scroll.contentsRect().width())
         content=layout.heightForWidth(width) if layout.hasHeightForWidth() else layout.sizeHint().height()
         needed=max(layout.minimumSize().height(),layout.sizeHint().height(),content)+extra+2
-        h=min(screen.height()-chrome,max(self.minimumHeight(),needed))
+        h=min(screen.height()-chrome,max(self.minimumHeight(),needed,462))
         self.resize(w,h)
         self.move(screen.x()+(screen.width()-self.frameGeometry().width())//2, screen.y()+(screen.height()-self.frameGeometry().height())//2)
 
@@ -265,11 +328,14 @@ class Window(QWidget):
         for w in (self.status_panel,self.progress,self.title,self.percent,self.status):
             w.setProperty('downloadState',state); w.style().unpolish(w); w.style().polish(w); w.update()
 
+    def reset_thumbnail(self):
+        self.thumb.setPixmap(chrome_icon('video','#94949e').pixmap(46,46))
+
     def apply_theme(self):
         dark=self.appearance=='dark' or (self.appearance=='auto' and QApplication.styleHints().colorScheme()==Qt.ColorScheme.Dark)
         bg,panel,field,fg,muted,border,hover,selected=('#18181b','#232327','#29292e','#f5f5f6','#b0b0ba','#393940','#34343a','#40262a') if dark else ('#f5f5f7','#ffffff','#f0f0f3','#202024','#64646f','#d9d9df','#e5e5ea','#ffe7e8')
         for b,kind in ((self.nav_button,'expand'),(self.nav_close,'collapse'),(self.pref_button,'gear'),(self.download_nav,'download'),(self.editing_nav,'editing')): b.setIcon(chrome_icon(kind,fg))
-        self.setStyleSheet(f'''QWidget {{ background:{bg}; color:{fg}; font-size:12px; }} QLabel {{background:transparent;}} QLabel#brand {{font-size:20px;font-weight:700;}} QLabel#strong {{font-size:13px;font-weight:600;}} QLabel#muted,QLabel#foot {{color:{muted};font-size:12px;}} QLabel#eyebrow {{color:{muted};font-size:11px;font-weight:600;}} QLabel#thumbnail {{background:{field};border-radius:8px;color:{muted};}} QFrame#panel {{background:{panel};border:1px solid {border};border-radius:13px;}} QFrame#panel QLabel {{background:transparent;}} QFrame#panel QLabel#thumbnail {{background:{field};}} QPushButton {{background:{field};border:1px solid {border};border-radius:8px;padding:4px 8px;font-weight:500;}} QPushButton:hover {{background:{hover};}} QPushButton:disabled {{color:{muted};}} QWidget#navShell,QFrame#navPanel {{background:{field};}} QFrame#navPanel {{border:0;border-right:1px solid {border};}} QLabel#navBrand {{font-size:13px;font-weight:650;}} QPushButton#chrome {{background:transparent;border:0;padding:2px;}} QPushButton#chrome:hover {{background:{hover};}} QPushButton#workspace {{background:transparent;border:0;border-radius:6px;font-size:13px;font-weight:500;padding:7px 10px;text-align:left;}} QPushButton#workspace:hover {{background:{hover};}} QPushButton#workspace:checked {{background:{hover};font-weight:600;}} QPushButton#mode {{background:{panel};padding:3px;border-radius:9px;}} QPushButton#mode:checked {{background:{selected};border:2px solid #ed343d;}} QPushButton#primary {{background:#df202b;color:white;border:0;font-size:15px;font-weight:700;}} QPushButton#primary:hover {{background:#bd1520;}} QPushButton#primary:disabled {{background:{field};color:{muted};}} QLineEdit,QComboBox {{background:{field};border:1px solid {border};border-radius:8px;padding:4px;min-height:15px;selection-background-color:#dd3038;}} QLineEdit:focus,QComboBox:focus {{border:1px solid #ef343d;}} QComboBox::drop-down {{border:0;width:22px;}} QComboBox QAbstractItemView {{background:{panel};color:{fg};selection-background-color:{selected};}} QProgressBar {{background:{border};border:0;border-radius:3px;}} QProgressBar::chunk {{background:#ef343d;border-radius:3px;}} QTabWidget::pane {{border:0;}} QTabBar::tab {{background:transparent;padding:4px 12px;color:{muted};border-bottom:2px solid transparent;}} QTabBar::tab:selected {{color:{fg};border-bottom:2px solid #ef343d;}} QListWidget {{background:{panel};border:1px solid {border};border-radius:10px;padding:5px;}} QListWidget::item {{padding:12px;border-bottom:1px solid {border};}} QListWidget::item:selected {{background:{selected};color:{fg};}} QMenu {{background:{panel};border:1px solid {border};padding:5px;border-radius:8px;}} QMenu::item {{padding:8px 20px;}} QMenu::item:selected {{background:{selected};}} QMenu::separator {{height:1px;background:{border};margin:4px 8px;}} QSlider::groove:horizontal {{height:4px;background:{border};border-radius:2px;}} QSlider::sub-page:horizontal {{background:#df202b;border-radius:2px;}} QSlider::handle:horizontal {{background:{fg};width:11px;margin:-4px 0;border-radius:5px;}} QScrollArea {{border:0;}} QScrollBar:vertical {{background:transparent;width:7px;margin:0;}} QScrollBar::handle:vertical {{background:{border};border-radius:3px;min-height:24px;}} QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical {{height:0;}} QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical {{background:transparent;}} QProgressBar[downloadState="done"]::chunk {{background:#30b968;}} QFrame#panel[downloadState="done"] {{border:1px solid #30b968;}} QLabel[downloadState="done"] {{color:{'#65d98d' if dark else '#187940'};}}''')
+        self.setStyleSheet(f'''QFrame#videoStage {{ background:#101114; border:1px solid {border}; border-radius:13px; }} QFrame#videoStage QWidget {{background:transparent;}} QFrame#videoStage QLabel#strong {{color:#fafafa;}} QFrame#videoStage QLabel#muted {{color:#b4b4bf;}} QFrame#videoStage QLabel#thumbnail {{background:transparent;}} QFrame#panel QWidget#overlayFields, QFrame#panel QCheckBox, QFrame#panel QTabWidget, QFrame#panel QTabWidget QWidget#qt_tabwidget_stackedwidget, QFrame#panel QTabWidget QWidget#qt_tabwidget_stackedwidget > QWidget, QFrame#panel QSlider, QFrame#panel QTabBar {{background:transparent;}} QWidget {{ background:{bg}; color:{fg}; font-size:12px; }} QLabel {{background:transparent;}} QLabel#brand {{font-size:20px;font-weight:700;}} QLabel#strong {{font-size:13px;font-weight:600;}} QLabel#muted,QLabel#foot {{color:{muted};font-size:12px;}} QLabel#eyebrow {{color:{muted};font-size:11px;font-weight:600;}} QLabel#thumbnail {{background:{field};border-radius:8px;color:{muted};}} QFrame#panel {{background:{panel};border:1px solid {border};border-radius:13px;}} QFrame#panel QLabel {{background:transparent;}} QFrame#panel QLabel#thumbnail {{background:{field};}} QPushButton {{background:{field};border:1px solid {border};border-radius:8px;padding:4px 8px;font-weight:500;}} QPushButton:hover {{background:{hover};}} QPushButton:disabled {{color:{muted};}} QWidget#navShell,QFrame#navPanel {{background:{field};}} QFrame#navPanel {{border:0;border-right:1px solid {border};}} QLabel#navBrand {{font-size:13px;font-weight:650;}} QPushButton#chrome {{background:transparent;border:0;padding:2px;}} QPushButton#chrome:hover {{background:{hover};}} QPushButton#workspace {{background:transparent;border:0;border-radius:6px;font-size:13px;font-weight:500;padding:7px 10px;text-align:left;}} QPushButton#workspace:hover {{background:{hover};}} QPushButton#workspace:checked {{background:{hover};font-weight:600;}} QPushButton#mode {{background:{panel};padding:3px;border-radius:9px;}} QPushButton#mode:checked {{background:{selected};border:2px solid #ed343d;}} QPushButton#primary {{background:#df202b;color:white;border:0;font-size:15px;font-weight:700;}} QPushButton#primary:hover {{background:#bd1520;}} QPushButton#primary:disabled {{background:{field};color:{muted};}} QLineEdit,QComboBox {{background:{field};border:1px solid {border};border-radius:8px;padding:4px;min-height:15px;selection-background-color:#dd3038;}} QLineEdit:focus,QComboBox:focus {{border:1px solid #ef343d;}} QComboBox::drop-down {{border:0;width:22px;}} QComboBox QAbstractItemView {{background:{panel};color:{fg};selection-background-color:{selected};}} QProgressBar {{background:{border};border:0;border-radius:3px;}} QProgressBar::chunk {{background:#ef343d;border-radius:3px;}} QTabWidget::pane {{border:0;}} QTabBar::tab {{background:transparent;padding:4px 12px;color:{muted};border-bottom:2px solid transparent;}} QTabBar::tab:selected {{color:{fg};border-bottom:2px solid #ef343d;}} QListWidget {{background:{panel};border:1px solid {border};border-radius:10px;padding:5px;}} QListWidget::item {{padding:12px;border-bottom:1px solid {border};}} QListWidget::item:selected {{background:{selected};color:{fg};}} QMenu {{background:{panel};border:1px solid {border};padding:5px;border-radius:8px;}} QMenu::item {{padding:8px 20px;}} QMenu::item:selected {{background:{selected};}} QMenu::separator {{height:1px;background:{border};margin:4px 8px;}} QSlider::groove:horizontal {{height:4px;background:{border};border-radius:2px;}} QSlider::sub-page:horizontal {{background:#df202b;border-radius:2px;}} QSlider::handle:horizontal {{background:{fg};width:11px;margin:-4px 0;border-radius:5px;}} QScrollArea {{border:0;}} QScrollBar:vertical {{background:transparent;width:7px;margin:0;}} QScrollBar::handle:vertical {{background:{border};border-radius:3px;min-height:24px;}} QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical {{height:0;}} QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical {{background:transparent;}} QProgressBar[downloadState="done"]::chunk {{background:#30b968;}} QFrame#panel[downloadState="done"] {{border:1px solid #30b968;}} QLabel[downloadState="done"] {{color:{'#65d98d' if dark else '#187940'};}}''')
     def preferences(self):
         # A transient anchored menu closes on selection, Escape or an outside click.
         menu=QMenu(self); group=QActionGroup(menu); group.setExclusive(True)
@@ -278,17 +344,18 @@ class Window(QWidget):
             action=menu.addAction(text); action.setCheckable(True); group.addAction(action)
             action.setChecked(self.appearance==value); action.triggered.connect(lambda checked,v=value:self.set_appearance(v) if checked else None)
         menu.addSeparator(); n=menu.addAction('Notifiche di completamento'); n.setCheckable(True); n.setChecked(self.notifications); n.triggered.connect(self.set_notifications)
+        menu.addSeparator()
+        menu.addAction('Apri log',lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(str(LOG))))
+        reset=menu.addAction('Ripristina predefiniti editing…')
+        reset.setEnabled(self.editor.defaults.path.is_file())
+        reset.triggered.connect(self.editor.reset_defaults)
         menu.adjustSize(); pos=self.pref_button.mapToGlobal(self.pref_button.rect().bottomRight()); pos.setX(pos.x()-menu.sizeHint().width()); menu.exec(pos); menu.deleteLater()
     def set_appearance(self,v): self.appearance=v; self.settings.setValue('appearance',v); self.apply_theme()
     def set_notifications(self,v): self.notifications=v; self.settings.setValue('notifications',v)
     def paste(self): self.url.setText(QApplication.clipboard().text().strip())
-    def suggest_clipboard(self):
-        if self.url.text(): return
-        try: self.pmeta.setText(f'{platform_name(QApplication.clipboard().text())} negli appunti')
-        except ValueError: pass
     def changed(self):
-        self.data=None; self.data_url=None; self.failed_url=None; self.preview_blocked=False; self.auth_needed=None; self.auth_url=None; self.analyze_btn.setText('Analizza'); self.thumb.clear(); self.thumb.setText('▶'); self.ptitle.setText('Anteprima video'); self.pmeta.setText(''); self.pmeta.setToolTip(''); self.ptitle.setToolTip(''); self.refresh_quality(); self.refresh_actions(); self.timer.stop()
-        try: self.thumb.setText(platform_name(self.url.text()).upper()); self.timer.start()
+        self.data=None; self.data_url=None; self.failed_url=None; self.preview_blocked=False; self.auth_needed=None; self.auth_url=None; self.analyze_btn.setText('Analizza'); self.thumb.clear(); self.reset_thumbnail(); self.ptitle.setText('Anteprima video'); self.pmeta.setText('Incolla un link per vedere l’anteprima.'); self.pmeta.setToolTip(''); self.ptitle.setToolTip(''); self.refresh_quality(); self.refresh_actions(); self.timer.stop()
+        try: self.pmeta.setText(platform_name(self.url.text())); self.timer.start()
         except ValueError:
             if self.url.text().strip(): self.pmeta.setText('Inserisci un link YouTube, Instagram o TikTok valido.')
     def consent_safari(self, url):
@@ -341,6 +408,7 @@ class Window(QWidget):
     def can_direct(self):
         return direct_tiktok_allowed(self.url.text(),self.failed_url,self.preview_blocked)
     def refresh_quality(self):
+        self.format_note.setText({'mkv':'MKV · Tracce originali senza ricompressione','mp4':'H.264 e AAC · Compatibile con iMovie','m4a':'M4A · Solo la traccia audio'}[self.mode])
         prev=self.quality.currentData() if self.quality.count() else self.pref_height; prev=self.pref_height if prev is None else prev; self.quality.blockSignals(True); self.quality.clear(); opts=choices(self.data,self.mode,platform_name(self.data_url)!='YouTube') if self.data and self.data_url else []
         if opts:
             if self.mode!='m4a': self.quality.addItem('Massima disponibile',0)
@@ -419,7 +487,7 @@ class Window(QWidget):
         if self.closing: self.close()
         elif not self.suspended: QTimer.singleShot(300,self.run_next)
     def refresh_actions(self):
-        self.pause.setVisible(bool(self.worker)); self.pause.setEnabled(bool(self.worker)); self.retry.setVisible(not self.worker and bool(self.last) and self.last['state']!='done'); self.reveal.setVisible(not self.worker and bool(self.last) and self.last['state']=='done'); self.idle_action.setVisible(not self.worker and not self.last); self.log_button.setEnabled(bool(self.worker or self.last or self.failed_url)); self.edit_last.setVisible(not self.worker and bool(self.last) and self.last['state']=='done' and self.last.get('mode')!='m4a')
+        self.pause.setVisible(bool(self.worker)); self.pause.setEnabled(bool(self.worker)); self.retry.setVisible(not self.worker and bool(self.last) and self.last['state']!='done'); self.reveal.setVisible(not self.worker and bool(self.last) and self.last['state']=='done'); self.status_panel.setVisible(bool(self.worker or self.last)); self.edit_last.setVisible(not self.worker and bool(self.last) and self.last['state']=='done' and self.last.get('mode')!='m4a')
     def retry_last(self):
         if not self.last or self.worker: return
         item={k:self.last[k] for k in ('url','height','mode','folder','title')}
@@ -456,6 +524,12 @@ class Window(QWidget):
             if QMessageBox.question(self,'Esportazione in corso','Annullare l’esportazione e chiudere?')!=QMessageBox.StandardButton.Yes: event.ignore(); return
         if not self.closing and (self.worker or self.queue):
             if QMessageBox.question(self,'Chiudere Social Studio?','I download parziali restano sul disco. La coda in attesa sarà rimossa.')!=QMessageBox.StandardButton.Yes: event.ignore(); return
+        self.editor.remember()
+        if self.editor.dirty and QMessageBox.question(self,'Bozza non salvata',
+                'Alcune modifiche non sono state salvate. Chiudere comunque?',
+                QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No)!=QMessageBox.StandardButton.Yes:
+            event.ignore(); return
         self.closing=True; self.timer.stop(); self.editor.shutdown()
         if self.worker or self.preview_worker:
             if self.worker: self.stop()
