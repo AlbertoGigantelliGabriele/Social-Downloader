@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="650" viewBox="0 0 1000 650" role="img" aria-labelledby="title desc">
+<title id="title">Social Downloader macOS interface preview</title>
+<desc id="desc">Illustrative dark mode interface with a video preview, format controls, red download button and green completed status.</desc>
+<defs>
+ <linearGradient id="logo" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ff2929"/><stop offset=".38" stop-color="#f00091"/><stop offset=".72" stop-color="#7020db"/><stop offset="1" stop-color="#00d9d4"/></linearGradient>
+ <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#789baa"/><stop offset="1" stop-color="#dfc7a6"/></linearGradient>
+ <clipPath id="window"><rect x="1" y="1" width="998" height="648" rx="18"/></clipPath>
+ <clipPath id="thumb"><rect x="47" y="191" width="180" height="101" rx="9"/></clipPath>
+</defs>
+<g clip-path="url(#window)" font-family="-apple-system,BlinkMacSystemFont,Arial,sans-serif" fill="#f3f3f5">
+<rect width="1000" height="650" fill="#18181b"/>
+<rect width="1000" height="38" fill="#343437"/>
+<circle cx="23" cy="19" r="7" fill="#ff6058"/><circle cx="45" cy="19" r="7" fill="#ffbd2e"/><circle cx="67" cy="19" r="7" fill="#28c840"/>
+<text x="500" y="24" font-size="14" font-weight="600" text-anchor="middle" fill="#d0d0d4">Social Downloader</text>
+<rect x="28" y="57" width="50" height="50" rx="13" fill="url(#logo)"/>
+<path d="M66 70 C62 64 43 65 43 76 C43 87 64 81 64 91 C64 101 45 100 41 94" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" transform="translate(0,-4)"/>
+<path d="M53 94 v8 m-6 -5 6 6 6 -6" stroke="white" fill="none" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="92" y="90" font-size="26" font-weight="700">Social Downloader</text>
+<rect x="852" y="64" width="120" height="34" rx="9" fill="#29292e" stroke="#414147"/><text x="912" y="86" text-anchor="middle" font-size="14">Impostazioni</text>
+<text x="44" y="134" font-size="15">Download</text><text x="144" y="134" font-size="15" fill="#b3b3bd">Coda (0)</text><text x="224" y="134" font-size="15" fill="#b3b3bd">Cronologia</text><path d="M28 144 H127" stroke="#ff003b" stroke-width="2.5"/>
+<rect x="28" y="153" width="746" height="35" rx="8" fill="#29292e" stroke="#414147"/><text x="42" y="175" font-size="14" fill="#b3b3bd">https://www.youtube.com/watch?v=…</text>
+<rect x="784" y="153" width="86" height="35" rx="8" fill="#29292e" stroke="#414147"/><text x="827" y="175" font-size="14" text-anchor="middle">Incolla</text>
+<rect x="880" y="153" width="92" height="35" rx="8" fill="#29292e" stroke="#414147"/><text x="926" y="175" font-size="14" text-anchor="middle">Analizza</text>
+<rect x="28" y="200" width="944" height="120" rx="13" fill="#232327" stroke="#393940"/>
+<g transform="translate(0,18)" clip-path="url(#thumb)">
+<rect x="47" y="191" width="180" height="101" fill="url(#sky)"/>
+<path d="M47 265 L95 205 L142 259 L177 219 L227 265 V292 H47Z" fill="#465a62"/>
+<path d="M76 229 L95 205 L116 232 L96 222 L88 232Z" fill="#e1e6e5"/>
+<path d="M47 270 Q125 253 227 277 V292 H47Z" fill="#283f42"/>
+<rect x="181" y="268" width="38" height="16" rx="3" fill="#111" opacity=".8"/>
+<text x="200" y="280" font-size="11" text-anchor="middle">4:18</text></g>
+<text x="246" y="242" font-size="18" font-weight="600">A mountain escape in 4K</text><text x="246" y="276" font-size="14" fill="#b3b3bd">YouTube · Demo video · 4:18</text>
+<rect x="28" y="332" width="307" height="58" rx="11" fill="#232327" stroke="#393940"/><rect x="346" y="332" width="308" height="58" rx="11" fill="#40262a" stroke="#ff003b" stroke-width="2"/><rect x="665" y="332" width="307" height="58" rx="11" fill="#232327" stroke="#393940"/>
+<g text-anchor="middle" font-size="15" font-weight="600"><text x="181" y="355">Originale<tspan x="181" dy="18" font-weight="400">Qualità massima</tspan></text><text x="500" y="355">MP4<tspan x="500" dy="18" font-weight="400">Compatibile con iMovie</tspan></text><text x="819" y="355">Solo audio<tspan x="819" dy="18" font-weight="400">M4A</tspan></text></g>
+<rect x="28" y="402" width="944" height="88" rx="13" fill="#232327" stroke="#393940"/>
+<text x="45" y="431" font-size="15" font-weight="600">Qualità</text><rect x="748" y="413" width="206" height="30" rx="8" fill="#29292e" stroke="#414147"/><text x="760" y="433" font-size="14">Massima disponibile</text>
+<text x="45" y="470" font-size="15" font-weight="600">Destinazione</text><text x="149" y="470" font-size="14" fill="#b3b3bd">~/Downloads/Social Downloader</text><rect x="868" y="450" width="86" height="30" rx="8" fill="#29292e" stroke="#414147"/><text x="911" y="470" text-anchor="middle" font-size="14">Modifica</text>
+<rect x="28" y="501" width="944" height="43" rx="9" fill="#f5002e"/><text x="500" y="528" text-anchor="middle" font-size="17" font-weight="700">Scarica video</text>
+<rect x="28" y="555" width="944" height="77" rx="11" fill="#232327" stroke="#00c879"/>
+<text x="45" y="577" fill="#00d487" font-size="16" font-weight="600">✓ Download completato</text><text x="954" y="577" fill="#00d487" font-size="16" font-weight="600" text-anchor="end">100%</text>
+<rect x="45" y="586" width="909" height="6" rx="3" fill="#00c879"/>
+<text x="45" y="615" font-size="13" fill="#b3b3bd">File verificato · MP4</text>
+<rect x="801" y="599" width="100" height="25" rx="7" fill="#29292e" stroke="#414147"/><text x="851" y="616" text-anchor="middle" font-size="12">Mostra file</text><rect x="909" y="599" width="45" height="25" rx="7" fill="#29292e" stroke="#414147"/><text x="931" y="616" text-anchor="middle" font-size="12">Log</text>
+</g><rect x="1" y="1" width="998" height="648" rx="18" fill="none" stroke="#505057" stroke-width="1.5"/>
+</svg>
