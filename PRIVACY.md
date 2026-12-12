@@ -11,3 +11,7 @@ Under `~/Library/Application Support/LocalYTD/`, `config.json` stores explicit e
 Recent completed downloads and preferences use QSettings. Logs are in `~/Library/Logs/YTD/`; partial downloads are kept in `.ytd-partial` and temporary editing exports in `.vertical-edit-*` directories within the chosen destination. Logs, drafts and history can contain paths, URLs, titles and error details. Review them before sharing. Export removes global metadata and chapters, but the media itself can still contain personal information.
 
 The installer downloads dependencies from their respective package sources. No creator profile or local media is uploaded by the app. This policy describes the current source distribution, not an independent security audit.
+
+## Optional screen recording
+
+Screen recording is explicitly started by the user. It captures the selected screen rectangle and, if enabled, system audio (which may include other applications). No microphone capture or network upload is performed. Recordings are stored in the shared local destination and listed in local history. macOS may request Screen & System Audio Recording permission; it can be revoked in System Settings. Incomplete recordings may be retained in a hidden staging folder in the destination for recovery.

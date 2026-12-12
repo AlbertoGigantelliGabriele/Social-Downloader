@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (QApplication, QWidget, QLabel, QLineEdit, QComboB
 from engine import DownloadJob, canonical_url, platform_name, AuthenticationRequired
 from preview import analyze, choices, thumbnail, direct_tiktok_allowed, UnsupportedVideo
 from editor_ui import VideoEditor
+from screen_recording import RecorderDialog
 
 APP_NAME = 'Social Studio'
 ICON_PATH = Path(__file__).resolve().parent / 'assets' / 'YTD.png'
@@ -164,6 +165,7 @@ class Window(QWidget):
     def __init__(self):
         super().__init__(); self.setWindowTitle(APP_NAME); self.setMinimumSize(480,330); self.resize(540,430)
         self.settings=QSettings('LocalYTD','YTD'); self.folder=self.settings.value('folder',str(Path.home()/'Downloads/Social Downloader'))
+        self.recorder=None
         self.worker=None; self.preview_worker=None; self.data=None; self.data_url=None; self.failed_url=None; self.preview_blocked=False; self.auth_needed=None; self.auth_url=None; self.closing=False; self.active=None; self.last=None; self.outcome=None; self.queue=[]; self.suspended=False
         try: self.history=json.loads(self.settings.value('history','[]')); assert isinstance(self.history,list)
         except (ValueError,TypeError,AssertionError): self.history=[]
@@ -192,6 +194,7 @@ class Window(QWidget):
         top=QHBoxLayout(); top.setSpacing(4)
         self.nav_button=button('',self.open_navigation,'chrome'); self.nav_button.setFixedSize(30,28); self.nav_button.setIconSize(QSize(18,18)); self.nav_button.setToolTip('Espandi barra laterale'); self.nav_button.setAccessibleName('Espandi barra laterale'); self.nav_button.setVisible(not self.nav_open)
         top.addWidget(self.nav_button); top.addStretch(1)
+        self.record_button=button('Registra schermo',self.open_recorder); self.record_button.setMinimumHeight(28); top.addWidget(self.record_button)
         self.pref_button=button('',self.preferences,'chrome'); self.pref_button.setFixedSize(30,28); self.pref_button.setIconSize(QSize(18,18)); self.pref_button.setToolTip('Impostazioni'); self.pref_button.setAccessibleName('Impostazioni'); top.addWidget(self.pref_button); outer.addLayout(top)
         self.nav_animation=QVariantAnimation(self); self.nav_animation.setDuration(170); self.nav_animation.setEasingCurve(QEasingCurve.Type.InOutCubic); self.nav_animation.valueChanged.connect(self.set_navigation_width); self.nav_animation.finished.connect(self.navigation_finished)
         self.nav_shortcuts=[]
@@ -511,6 +514,19 @@ class Window(QWidget):
     def show_history(self):
         i=self.hlist.currentRow()
         if 0<=i<len(self.history): self.reveal_path(self.history[i]['file'])
+    def open_recorder(self):
+        if sys.platform!='darwin':
+            QMessageBox.information(self,'Registrazione','Disponibile su macOS 15 o successivo.'); return
+        if self.recorder is None: self.recorder=RecorderDialog(self)
+        self.recorder.show(); self.recorder.raise_(); self.recorder.activateWindow()
+    def recording_saved(self,path,details,open_edit):
+        self.history.insert(0,dict(title=Path(path).stem,file=path,mode='mp4',state='done',
+            details=details,date=datetime.now().isoformat(timespec='minutes'),source='screen'))
+        self.history=self.history[:500]
+        try: self.save_history(); self.render_history()
+        except Exception: logger.exception('History update failed after successful recording')
+        if open_edit and not self.editor.busy: self.open_editor(path)
+        else: QMessageBox.information(self,'Registrazione salvata',path)
     def open_editor(self,path):
         if not path: return
         self.show_workspace(1); self.editor.add_files([path])
@@ -520,6 +536,9 @@ class Window(QWidget):
         i=self.hlist.currentRow()
         if 0<=i<len(self.history): self.open_editor(self.history[i].get('file'))
     def closeEvent(self,event):
+        if self.recorder is not None:
+            self.recorder.close()
+            if self.recorder is not None: event.ignore(); return
         if not self.closing and self.editor.busy:
             if QMessageBox.question(self,'Esportazione in corso','Annullare l’esportazione e chiudere?')!=QMessageBox.StandardButton.Yes: event.ignore(); return
         if not self.closing and (self.worker or self.queue):

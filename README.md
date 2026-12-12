@@ -30,6 +30,12 @@
 - Optional Safari authentication for Instagram or TikTok, only with explicit consent. See [Privacy](PRIVACY.md) before granting browser access.
 - Open a completed download directly in Editing. Both workspaces share a destination folder.
 
+## Screen recording (experimental)
+
+Click **Registra schermo** in the top toolbar. Choose a monitor, select a rectangle, choose 30 or 60 FPS and optionally capture system audio, then start. Click **Ferma e salva** to finalize a local H.264 MP4 in the shared destination. The recording appears in history and can open directly in Editing.
+
+Requires macOS 15 or newer, Xcode Command Line Tools with a macOS 15+ SDK (`xcode-select --install`), FFprobe and screen recording permission. The native helper is compiled locally when first needed in a recorder session. The region is confined to one monitor; frame rate is a target, not a guarantee. System audio can include sounds from other apps; microphone audio is not recorded. Protected content may appear black. No recording is uploaded. Only capture content you are authorized to record. The native capture path needs testing on a Mac.
+
 ## What's new in 3.4.1
 
 The editor returns to a **single selected interval** rather than a list of multiple cuts. The built-in standard Follow profile is removed: configure your own profile, or import an external overlay. Existing drafts and defaults referencing the retired standard overlay open with no overlay and preserve the other settings. When an older multi-cut draft is first rewritten, the prior version is kept as a `.v33` recovery file until that draft is deleted.

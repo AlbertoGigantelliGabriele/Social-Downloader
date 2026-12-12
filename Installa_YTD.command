@@ -24,7 +24,7 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'echo "Installazione interrotta. Leggi il messaggio precedente."' ERR
-for f in main.py engine.py preview.py video_edit.py editor_ui.py studio_project.py editor_work.py canvas.py playback.py timeline_model.py timeline_ui.py overlay.py requirements.txt build_mac.sh test_engine.py test_preview.py test_social.py test_video_edit.py test_studio32.py test_seguimi.py test_studio33.py test_studio34.py test_studio341.py; do cp "$SOURCE/$f" "$WORK/"; done
+for f in main.py screen_recording.py engine.py preview.py video_edit.py editor_ui.py studio_project.py editor_work.py canvas.py playback.py timeline_model.py timeline_ui.py overlay.py requirements.txt build_mac.sh test_engine.py test_preview.py test_social.py test_video_edit.py test_studio32.py test_seguimi.py test_studio33.py test_studio34.py test_studio341.py; do cp "$SOURCE/$f" "$WORK/"; done
 /usr/bin/ditto "$SOURCE/assets" "$WORK/assets"
 cd "$WORK"
 if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null || ! command -v deno >/dev/null; then
